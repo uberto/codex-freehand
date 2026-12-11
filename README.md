@@ -2,7 +2,26 @@
 
 This fork adds `codex freehand`, a one-shot coding harness for testing how much control to give a model over its own working context. The model receives the task, a minimal system prompt, and a configurable set of tools. It chooses what to run, how long to wait, and which previous results to keep. The launcher uses the native Codex workspace sandbox for each command and calls OpenAI Chat Completions for each model turn. The design follows Microsoft’s FreeHand approach. [FreeHand project](https://microsoft.github.io/FreeHand/)
 
-## Run your first experiment
+## Test the minimal prompt in native Codex
+
+To measure how much guidance the model needs, change just the native base instructions. This experiment runs the installed Codex CLI with its usual tools, authentication, sandbox and context management. Codex already supports replacing its model-specific instructions through `model_instructions_file`. The checked-in replacement reads:
+
+> You are a coding agent working in the user's workspace. Use the available tools to complete the user's request.
+
+From the fork checkout, set the path once. Then run either interactive Codex or a one-shot task in your chosen workspace. [Minimal prompt](experiments/freehand/native-minimal.md)
+
+```sh
+minimal_prompt="$(pwd)/experiments/freehand/native-minimal.md"
+codex -c "model_instructions_file=\"$minimal_prompt\""
+# Or run a single task
+codex exec -c "model_instructions_file=\"$minimal_prompt\"" "Find the test command for this project."
+```
+
+For repeated runs, put `model_instructions_file = "/absolute/path/to/native-minimal.md"` in a named profile such as `~/.codex/minimal.config.toml`, then use `codex --profile minimal` or `codex exec --profile minimal`. Putting the same setting in `~/.codex/config.toml` selects the minimal prompt by default.
+
+For a paired comparison, start fresh sessions at the same workspace revision, select the same model, and repeat the task with and without the override. Score the result independently and record input tokens, tool calls, and elapsed time. Tool schemas, repository instructions, and other runtime messages still contribute to the input. The native CLI manages its own history. The separate FreeHand experiment below adds model-editable history.
+
+## Run the FreeHand experiment
 
 Use macOS or Linux with Bash, Node 18 or newer, and a native Codex installation that supports `codex sandbox --include-managed-config -P :workspace`. Export `OPENAI_API_KEY` for live runs. The fork's Node launcher contains the experimental command. The installed Codex binary provides the sandbox.
 
