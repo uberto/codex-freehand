@@ -1,6 +1,6 @@
 # Codex CLI with FreeHand experiments
 
-This fork adds `codex freehand`, a one-shot coding harness for testing how much control to give a model over its own working context. The model receives the task, a short description of its environment, and one Bash tool. It chooses what to run, how long to wait, and which previous results to keep. The launcher uses the native Codex workspace sandbox for each command and calls OpenAI Chat Completions for each model turn. The design follows Microsoft’s FreeHand approach. [FreeHand project](https://microsoft.github.io/FreeHand/)
+This fork adds `codex freehand`, a one-shot coding harness for testing how much control to give a model over its own working context. The model receives the task, a minimal system prompt, and a configurable set of tools. It chooses what to run, how long to wait, and which previous results to keep. The launcher uses the native Codex workspace sandbox for each command and calls OpenAI Chat Completions for each model turn. The design follows Microsoft’s FreeHand approach. [FreeHand project](https://microsoft.github.io/FreeHand/)
 
 ## Run your first experiment
 
@@ -12,12 +12,12 @@ export FREEHAND_REPO="$(cd codex-freehand && pwd)"
 export CODEX_FREEHAND_BINARY="$(command -v codex)"
 
 fh() { node "$FREEHAND_REPO/codex-cli/bin/codex.js" freehand "$@"; }
-profile="$FREEHAND_REPO/experiments/freehand/baseline.json"
+profile="$FREEHAND_REPO/experiments/freehand/small-toolset.json"
 
 fh --config "$profile" --print-config
 ```
 
-Change to the project you want the model to work in. This example runs with a 24-request cap, prints the answer to stdout, and writes one JSON meter record per completed turn to stderr. On failure, stderr also contains the error and the launcher exits nonzero.
+The four-tool profile uses ripgrep (`rg` on PATH) for text and filename searches. Change to the project you want the model to work in. This example runs with a 24-request cap, prints the answer to stdout, and writes one JSON meter record per completed turn to stderr. On failure, stderr also contains the error and the launcher exits nonzero.
 
 ```sh
 fh --config "$profile" "Find this project's test command and cite the file that defines it."
@@ -25,8 +25,8 @@ fh --config "$profile" "Find this project's test command and cite the file that 
 
 ## What happens during a turn
 
-1. The launcher builds a request from the runtime description, the original task, the retained command history, and optionally the previous meter. The model can return a final answer or request one Bash command.
-2. Each command starts a fresh shell in the project directory. Filesystem changes persist across turns. The model specifies a timeout in milliseconds. The launcher combines stdout and stderr, retains the first configured number of bytes, and records exit status, signal, and timeout.
+1. The launcher builds a request from the runtime description, the original task, the retained command history, and optionally the previous meter. The model can return a final answer or request one enabled tool.
+2. Each tool runs in the sandbox with the project as its working directory. Bash starts a fresh shell. Filesystem changes persist across turns. Bash accepts a model-selected timeout in milliseconds. Other tools use the configured maximum. The launcher combines stdout and stderr, retains the first configured number of bytes, and records exit status, signal, and timeout.
 3. In editable mode the runtime description gives the model a temporary JSON file containing prior calls. For example, after a verbose test run the model can shorten the output to the failing assertion. The launcher validates and reloads that file after the editing command, then appends the current call. The shortened assertion appears in the next request. An invalid edit restores the previous history and reports the error to the model. Append-only mode keeps the full sequence in memory.
 4. The meter reports the last request’s prompt size, cumulative input, cached input and output tokens, elapsed seconds, and estimated USD when rates are supplied. Cached input is part of total input. Pruning can reduce the size of future requests. Tokens already billed stay in the totals.
 
@@ -37,6 +37,7 @@ Start with the checked-in baseline and override individual settings on the comma
 | Setting               | Built-in default | Effect                                                                                                                                                                                           |
 | --------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `model`               | `gpt-5.4`        | OpenAI model ID. Choose a Chat Completions model that supports developer messages and function calling. `OPENAI_MODEL` also sets it.                                                             |
+| `tools`               | `["bash"]`       | Include Bash for commands and history editing. Optionally add `search`, `read` and `apply_patch` once each.                                                                                      |
 | `historyMode`         | `editable`       | `editable` lets the model rewrite prior calls. `append-only` replays each completed call.                                                                                                        |
 | `showMeterToModel`    | `true`           | Set to `false` to hide the meter from the model. Both settings emit the same metrics on stderr.                                                                                                  |
 | `maxTurns`            | `null`           | Positive model-request limit, including the final answer. A tool call on the last turn still executes. Exhaustion exits nonzero.                                                                 |
@@ -52,16 +53,33 @@ fh --config "$profile" --set historyMode=append-only \
   --set showMeterToModel=false --set outputBytes=8192 --print-config
 ```
 
+## Compare the four-tool profile with Bash alone
+
+| Tool          | When to use it                                                                                                                    | Sandboxed implementation                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `search`      | Find paths by glob or matching lines by literal text or regular expression.                                                       | Launches ripgrep directly.                                  |
+| `read`        | Read one or several files in one turn. Optional inclusive line bounds apply to each file. Output includes paths and line numbers. | Launches awk directly with the paths as separate arguments. |
+| `apply_patch` | Add, update or delete files using the Codex patch format, including edits to the history file.                                    | Invokes the native Codex patch implementation directly.     |
+| `bash`        | Run builds, tests, Git and other commands.                                                                                        | Starts Bash with a model-selected timeout.                  |
+
+The system prompt describes the sandbox, the output limit and how to edit prior calls. Tool descriptions live in their schemas and contribute to input tokens. All four tools share the sandbox and output cap. [Four-tool profile](experiments/freehand/small-toolset.json)
+
+To test the tool choice, compare the Bash-only and four-tool profiles on fresh checkouts with the same tasks. The profiles differ only in their tool lists. Compare task success, turns, input tokens and elapsed time. To measure the contribution of structured editing, repeat with three tools:
+
+```sh
+fh --config "$profile" --set 'tools=["bash","search","read"]' --print-config
+```
+
 ## Experiment plan
 
 **Question.** Does letting the model edit prior command output improve task completion or reduce tokens, cost, or elapsed time? Does seeing its own usage change that result? The four conditions below vary those two decisions independently.
 
-| Condition            | History     | Meter visible to model |
-| -------------------- | ----------- | ---------------------- |
-| A (baseline profile) | Editable    | Yes                    |
-| B                    | Append-only | Yes                    |
-| C                    | Editable    | No                     |
-| D                    | Append-only | No                     |
+| Condition          | History     | Meter visible to model |
+| ------------------ | ----------- | ---------------------- |
+| A (either profile) | Editable    | Yes                    |
+| B                  | Append-only | Yes                    |
+| C                  | Editable    | No                     |
+| D                  | Append-only | No                     |
 
 1. **Choose tasks and scoring before running.** Include a short repository lookup, a repair with an executable regression test, and a debugging task that produces long logs. Record the exact prompt, starting Git commit and test or expected answer for each. For the lookup, require both the correct command and its defining file.
 2. **Run a paired comparison.** Run A through D on the same task and model from separate clean checkouts at the recorded commit. Keep the turn cap, output limit and pricing fixed. Rotate the order of the conditions across repetitions. Start with three repetitions per task and condition to see how noisy the measurements are.

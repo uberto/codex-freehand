@@ -1,7 +1,10 @@
 import { readFile } from "node:fs/promises";
 
+export const toolNames = ["bash", "search", "read", "apply_patch"];
+
 export const defaults = Object.freeze({
   model: "gpt-5.4",
+  tools: ["bash"],
   historyMode: "editable",
   showMeterToModel: true,
   maxTurns: null,
@@ -15,6 +18,13 @@ function validate(key, value) {
   switch (key) {
     case "model":
       return typeof value === "string" && value.trim().length > 0;
+    case "tools":
+      return (
+        Array.isArray(value) &&
+        value.includes("bash") &&
+        value.every((name) => toolNames.includes(name)) &&
+        new Set(value).size === value.length
+      );
     case "historyMode":
       return ["editable", "append-only"].includes(value);
     case "showMeterToModel":

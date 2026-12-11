@@ -1,0 +1,10 @@
+{
+  "model": "gpt-5.4",
+  "tools": ["bash", "search", "read", "apply_patch"],
+  "historyMode": "editable",
+  "showMeterToModel": true,
+  "maxTurns": 24,
+  "maxCommandMs": 120000,
+  "outputBytes": 65536,
+  "maxCompletionTokens": null
+}

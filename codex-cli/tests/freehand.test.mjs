@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { runBash, session } from "../bin/freehand.js";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { runTool, session } from "../bin/freehand.js";
 
 import { defaults, resolveOptions } from "../bin/freehand-config.js";
 
@@ -37,10 +39,10 @@ test("model edits are applied to the next request and the meter survives pruning
     task: "inspect files",
     config: { ...defaults, prices: [1, 0.5, 2] },
     report: (line) => meters.push(JSON.parse(line)),
-    complete: async (messages, tool) => {
+    complete: async (messages, [tool]) => {
       assert.equal(tool.function.name, "bash");
       file = JSON.parse(
-        messages[0].content.match(/stored in (".*?") as a JSON/)[1],
+        messages[0].content.match(/prior calls in (".*?") \(JSON array/)[1],
       );
       assert.equal(messages[1].content, "inspect files");
       switch (++step) {
@@ -59,7 +61,7 @@ test("model edits are applied to the next request and the meter survives pruning
           return reply();
       }
     },
-    execute: async (cmd) => {
+    execute: async (_name, { command: cmd }) => {
       if (cmd === "first") return "stale output";
       if (cmd === "prune") {
         assert.equal(JSON.parse(await readFile(file)).length, 1);
@@ -80,10 +82,17 @@ test(
   { skip: !process.env.CODEX_TEST_BINARY },
   async () => {
     const binary = process.env.CODEX_TEST_BINARY;
-    const result = JSON.parse(await runBash(binary, "printf hello", 5000));
+    const result = JSON.parse(
+      await runTool(binary, "bash", {
+        command: "printf hello",
+        timeout_ms: 5000,
+      }),
+    );
     assert.equal(result.status, 0, result.output);
     assert.equal(result.output, "hello");
-    const timeout = JSON.parse(await runBash(binary, "sleep 30", 500));
+    const timeout = JSON.parse(
+      await runTool(binary, "bash", { command: "sleep 30", timeout_ms: 500 }),
+    );
     assert.equal(timeout.timed_out, true);
   },
 );
@@ -130,13 +139,13 @@ test("append-only history, hidden meter, and a bounded turn budget", async () =>
         maxCommandMs: 5100,
       },
       report: (line) => reports.push(JSON.parse(line)),
-      complete: async (messages, tool) => {
+      complete: async (messages, [tool]) => {
         requests++;
         assert.equal(
           tool.function.parameters.properties.timeout_ms.maximum,
           5100,
         );
-        assert.doesNotMatch(messages[0].content, /stored in|meter/i);
+        assert.doesNotMatch(messages[0].content, /prior calls|meter/i);
         assert.ok(messages.every((m) => m.role !== "developer"));
         if (requests === 2) assert.equal(messages.at(-1).content, "retained");
         return reply("printf retained");
@@ -157,8 +166,99 @@ test(
   { skip: !process.env.CODEX_TEST_BINARY },
   async () => {
     const result = JSON.parse(
-      await runBash(process.env.CODEX_TEST_BINARY, "printf abcdef", 5000, 3),
+      await runTool(
+        process.env.CODEX_TEST_BINARY,
+        "bash",
+        { command: "printf abcdef", timeout_ms: 5000 },
+        { ...defaults, outputBytes: 3 },
+      ),
     );
     assert.equal(result.output, "abc\n[output truncated at 3 bytes]");
+  },
+);
+
+test("disabled tools are rejected before execution", async () => {
+  const response = reply("ignored");
+  response.choices[0].message.tool_calls[0].function.name = "read";
+  await assert.rejects(
+    session({
+      task: "test",
+      complete: () => response,
+      report: () => {},
+      execute: () => assert.fail("disabled tool executed"),
+    }),
+    /Unexpected model response/,
+  );
+});
+
+test(
+  "structured calls run in the sandbox and replay as named tools in editable history",
+  { skip: !process.env.CODEX_TEST_BINARY },
+  async (t) => {
+    const names = ["bash", "search", "read", "apply_patch"];
+    const config = { ...defaults, tools: names, maxCommandMs: 5000 };
+    const fixture = await mkdtemp(path.join(tmpdir(), "freehand tool test-"));
+    t.after(() => rm(fixture, { recursive: true, force: true }));
+    const first = path.join(fixture, "a $(echo x).txt");
+    const second = path.join(fixture, "b.txt");
+    await writeFile(first, "first line\nold [line]\nlast line\n");
+    await writeFile(second, "another first line\nsecond line\n");
+    const calls = [
+      ["search", { mode: "files", path: fixture, query: "*.txt" }, /b\.txt/],
+      [
+        "search",
+        { mode: "literal", path: fixture, query: "[line]" },
+        /:2:old \[line\]/,
+      ],
+      [
+        "search",
+        { mode: "regex", path: fixture, query: "^another.*line$" },
+        /b\.txt:1:another first line/,
+      ],
+      [
+        "apply_patch",
+        {
+          patch: `*** Begin Patch\n*** Update File: ${first}\n@@\n-old [line]\n+edited line\n*** End Patch`,
+        },
+        /Success/,
+      ],
+      [
+        "read",
+        { paths: [first, second], start_line: 2, end_line: 2 },
+        /:2:edited line\n[^\n]+b\.txt:2:second line\n$/,
+      ],
+    ];
+    let step = 0;
+    const answer = await session({
+      task: "inspect profile",
+      config,
+      report: () => {},
+      execute: (name, args) =>
+        runTool(process.env.CODEX_TEST_BINARY, name, args, config),
+      complete: async (messages, tools) => {
+        assert.deepEqual(
+          tools.map((tool) => tool.function.name),
+          names,
+        );
+        if (step > 0) {
+          const [name, args, expected] = calls[step - 1];
+          const fn = messages.at(-3).tool_calls[0].function;
+          assert.equal(fn.name, name);
+          assert.deepEqual(JSON.parse(fn.arguments), args);
+          const result = JSON.parse(messages.at(-2).content);
+          assert.equal(result.status, 0, result.output);
+          assert.match(result.output, expected);
+        }
+        if (step === calls.length) return reply();
+        const [name, args] = calls[step++];
+        const response = reply("ignored");
+        response.choices[0].message.tool_calls[0].function = {
+          name,
+          arguments: JSON.stringify(args),
+        };
+        return response;
+      },
+    });
+    assert.equal(answer, "done");
   },
 );

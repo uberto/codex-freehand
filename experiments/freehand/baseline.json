@@ -1,5 +1,6 @@
 {
   "model": "gpt-5.4",
+  "tools": ["bash"],
   "historyMode": "editable",
   "showMeterToModel": true,
   "maxTurns": 24,
