@@ -12,7 +12,8 @@
   },
   "files": [
     "bin/codex.js",
-    "bin/freehand.js"
+    "bin/freehand.js",
+    "bin/freehand-config.js"
   ],
   "repository": {
     "type": "git",

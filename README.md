@@ -1,3 +1,96 @@
+# Codex CLI with FreeHand experiments
+
+This fork adds `codex freehand`, a one-shot coding harness for testing how much control to give a model over its own working context. The model receives the task, a short description of its environment, and one Bash tool. It chooses what to run, how long to wait, and which previous results to keep. The launcher uses the native Codex workspace sandbox for each command and calls OpenAI Chat Completions for each model turn. The design follows Microsoft’s FreeHand approach. [FreeHand project](https://microsoft.github.io/FreeHand/)
+
+## Run your first experiment
+
+Use macOS or Linux with Bash, Node 18 or newer, and a native Codex installation that supports `codex sandbox --include-managed-config -P :workspace`. Export `OPENAI_API_KEY` for live runs. The fork's Node launcher contains the experimental command. The installed Codex binary provides the sandbox.
+
+```sh
+git clone https://github.com/uberto/codex-freehand.git
+export FREEHAND_REPO="$(cd codex-freehand && pwd)"
+export CODEX_FREEHAND_BINARY="$(command -v codex)"
+
+fh() { node "$FREEHAND_REPO/codex-cli/bin/codex.js" freehand "$@"; }
+profile="$FREEHAND_REPO/experiments/freehand/baseline.json"
+
+fh --config "$profile" --print-config
+```
+
+Change to the project you want the model to work in. This example runs with a 24-request cap, prints the answer to stdout, and writes one JSON meter record per completed turn to stderr. On failure, stderr also contains the error and the launcher exits nonzero.
+
+```sh
+fh --config "$profile" "Find this project's test command and cite the file that defines it."
+```
+
+## What happens during a turn
+
+1. The launcher builds a request from the runtime description, the original task, the retained command history, and optionally the previous meter. The model can return a final answer or request one Bash command.
+2. Each command starts a fresh shell in the project directory. Filesystem changes persist across turns. The model specifies a timeout in milliseconds. The launcher combines stdout and stderr, retains the first configured number of bytes, and records exit status, signal, and timeout.
+3. In editable mode the runtime description gives the model a temporary JSON file containing prior calls. For example, after a verbose test run the model can shorten the output to the failing assertion. The launcher validates and reloads that file after the editing command, then appends the current call. The shortened assertion appears in the next request. An invalid edit restores the previous history and reports the error to the model. Append-only mode keeps the full sequence in memory.
+4. The meter reports the last request’s prompt size, cumulative input, cached input and output tokens, elapsed seconds, and estimated USD when rates are supplied. Cached input is part of total input. Pruning can reduce the size of future requests. Tokens already billed stay in the totals.
+
+## Configure a run
+
+Start with the checked-in baseline and override individual settings on the command line. Settings resolve in increasing precedence from built-in defaults, environment variables, an explicitly selected JSON file, and then CLI options. Options precede the task. `--model` is shorthand for `--set model=...`. `--print-config` prints the resolved settings without calling the API. [Baseline profile](experiments/freehand/baseline.json)
+
+| Setting               | Built-in default | Effect                                                                                                                                                                                           |
+| --------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `model`               | `gpt-5.4`        | OpenAI model ID. Choose a Chat Completions model that supports developer messages and function calling. `OPENAI_MODEL` also sets it.                                                             |
+| `historyMode`         | `editable`       | `editable` lets the model rewrite prior calls. `append-only` replays each completed call.                                                                                                        |
+| `showMeterToModel`    | `true`           | Set to `false` to hide the meter from the model. Both settings emit the same metrics on stderr.                                                                                                  |
+| `maxTurns`            | `null`           | Positive model-request limit, including the final answer. A tool call on the last turn still executes. Exhaustion exits nonzero.                                                                 |
+| `maxCompletionTokens` | `null`           | Positive completion-token limit per request, including reasoning tokens on models that use them. `null` uses the API default.                                                                    |
+| `maxCommandMs`        | `2147483647`     | Largest timeout a model can request, from 1 to 2147483647 ms. The baseline uses 120000 ms.                                                                                                       |
+| `outputBytes`         | `65536`          | Combined stdout/stderr bytes retained per command, from 1 to 1048576.                                                                                                                            |
+| `prices`              | `null`           | Three USD rates per million tokens in the order uncached input, cached input, output. Use prices for the selected model. `FREEHAND_USD_PER_MTOK` accepts the same three comma-separated numbers. |
+
+For example, this prints a profile that retains all history, hides the meter from the model, and limits output to 8 KiB per command. Remove `--print-config` and supply a task to run it.
+
+```sh
+fh --config "$profile" --set historyMode=append-only \
+  --set showMeterToModel=false --set outputBytes=8192 --print-config
+```
+
+## Experiment plan
+
+**Question.** Does letting the model edit prior command output improve task completion or reduce tokens, cost, or elapsed time? Does seeing its own usage change that result? The four conditions below vary those two decisions independently.
+
+| Condition            | History     | Meter visible to model |
+| -------------------- | ----------- | ---------------------- |
+| A (baseline profile) | Editable    | Yes                    |
+| B                    | Append-only | Yes                    |
+| C                    | Editable    | No                     |
+| D                    | Append-only | No                     |
+
+1. **Choose tasks and scoring before running.** Include a short repository lookup, a repair with an executable regression test, and a debugging task that produces long logs. Record the exact prompt, starting Git commit and test or expected answer for each. For the lookup, require both the correct command and its defining file.
+2. **Run a paired comparison.** Run A through D on the same task and model from separate clean checkouts at the recorded commit. Keep the turn cap, output limit and pricing fixed. Rotate the order of the conditions across repetitions. Start with three repetitions per task and condition to see how noisy the measurements are.
+3. **Capture each run.** Save the fork commit, native Codex version, resolved profile, stdout, stderr, exit status and independent test result outside the working checkout. Include capped, errored and incorrect runs in the counts. For a meter file ending in an error, use the last valid JSON meter record and label it as partial usage.
+4. **Read the results.** Compare A with B and C with D to estimate the history effect. Compare A with C and B with D for the meter effect. Report passes out of attempts, median elapsed time and tokens, and total measured cost divided by successful tasks when pricing is available. Inspect individual failures before attributing a difference to the harness.
+5. **Tune the next variable.** Repeat with a smaller `outputBytes` value on the log-heavy tasks. Test a different model in a separate batch. For an upstream comparison, run the same tasks with `codex exec`, record its model and permission settings, and score the outputs with the same tests. Its prompt, toolset and API path differ, so interpret that comparison as a whole-harness result.
+
+For one run of condition B, with the shell function above and the current directory set to the task checkout:
+
+```sh
+out="$(mktemp -d)"
+task="Find this project's test command and cite the file that defines it."
+fh --config "$profile" --set historyMode=append-only --print-config > "$out/config.json"
+git -C "$FREEHAND_REPO" rev-parse HEAD > "$out/harness-commit"
+git rev-parse HEAD > "$out/task-commit"
+"$CODEX_FREEHAND_BINARY" --version > "$out/codex-version"
+printf '%s\n' "$task" > "$out/prompt"
+status=0
+fh --config "$profile" --set historyMode=append-only "$task" \
+  > "$out/answer.txt" 2> "$out/meter.log" || status=$?
+printf '%s\n' "$status" > "$out/exit-status"
+```
+
+## Verification and scope
+
+From the fork root, run `CODEX_TEST_BINARY="$(command -v codex)" node --test codex-cli/tests/*.test.mjs`. The suite uses mock model replies for turn-by-turn assertions and the installed native sandbox for command execution. Live evaluation requires an API key and incurs API charges. This fork implements the experimental one-shot loop in the Node launcher. FreeHand's published benchmark results belong to the original project. [Implementation](codex-cli/bin/freehand.js) · [Tests](codex-cli/tests/freehand.test.mjs)
+
+## Upstream Codex CLI
+
 <p align="center"><strong>Codex CLI</strong> is a coding agent from OpenAI that runs locally on your computer.
 <p align="center">
   <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI splash" width="80%" />
@@ -8,19 +101,6 @@ If you want Codex in your code editor (VS Code, Cursor, Windsurf), <a href="http
 </br>If you are looking for the <em>cloud-based agent</em> from OpenAI, <strong>Codex Web</strong>, go to <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>.</p>
 
 ---
-
-## Run the FreeHand experiment
-
-This fork adds a one-shot `freehand` command to the Node launcher. The model gets a short runtime description, one Bash tool with a timeout it chooses, and an editable JSON file containing previous commands and their results. Edits affect the next model request. Each command runs under the native Codex workspace sandbox. [FreeHand project](https://microsoft.github.io/FreeHand/)
-
-From a checkout on macOS or Linux, use Node 18+, an existing native Codex installation with `codex sandbox -P :workspace --include-managed-config` support, and an exported `OPENAI_API_KEY`. Run the launcher from the directory you want the model to work in.
-
-```shell
-export CODEX_FREEHAND_BINARY="$(command -v codex)"
-node /path/to/codex-freehand/codex-cli/bin/codex.js freehand --model gpt-5.4 "Find the test command for this project"
-```
-
-The final answer goes to stdout. Stderr and the next model request receive a meter with the previous prompt size, cumulative input, cached and output tokens, and elapsed time. To include an estimated USD cost, set `FREEHAND_USD_PER_MTOK` to your model's uncached input, cached input, and output prices per million tokens, separated by commas. History is temporary for each run. This mode calls the OpenAI Chat Completions API directly and uses API-key billing. Interactive Codex sessions use the upstream harness.
 
 ## Quickstart
 

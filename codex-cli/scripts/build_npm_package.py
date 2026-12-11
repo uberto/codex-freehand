@@ -236,7 +236,7 @@ def stage_sources(staging_dir: Path, version: str, package: str) -> None:
     if package == "codex":
         bin_dir = staging_dir / "bin"
         bin_dir.mkdir(parents=True, exist_ok=True)
-        for script in ("codex.js", "freehand.js"):
+        for script in ("codex.js", "freehand.js", "freehand-config.js"):
             shutil.copy2(CODEX_CLI_ROOT / "bin" / script, bin_dir / script)
 
         readme_src = REPO_ROOT / "README.md"

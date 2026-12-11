@@ -3,6 +3,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { runBash, session } from "../bin/freehand.js";
 
+import { defaults, resolveOptions } from "../bin/freehand-config.js";
+
 const usage = {
   prompt_tokens: 20,
   completion_tokens: 10,
@@ -33,7 +35,7 @@ test("model edits are applied to the next request and the meter survives pruning
   const meters = [];
   const answer = await session({
     task: "inspect files",
-    prices: [1, 0.5, 2],
+    config: { ...defaults, prices: [1, 0.5, 2] },
     report: (line) => meters.push(JSON.parse(line)),
     complete: async (messages, tool) => {
       assert.equal(tool.function.name, "bash");
@@ -83,5 +85,80 @@ test(
     assert.equal(result.output, "hello");
     const timeout = JSON.parse(await runBash(binary, "sleep 30", 500));
     assert.equal(timeout.timed_out, true);
+  },
+);
+
+test("profile overrides environment and CLI overrides profile", async () => {
+  const profile = new URL(
+    "../../experiments/freehand/baseline.json",
+    import.meta.url,
+  );
+  const { config, task } = await resolveOptions(
+    ["--config", profile.pathname, "--set", "outputBytes=99", "--", "-lookup"],
+    { OPENAI_MODEL: "other", FREEHAND_USD_PER_MTOK: "2,1,4" },
+  );
+  assert.equal(config.model, "gpt-5.4");
+  assert.equal(config.maxTurns, 24);
+  assert.equal(config.outputBytes, 99);
+  assert.deepEqual(config.prices, [2, 1, 4]);
+  assert.equal(task, "-lookup");
+  for (const invalid of [
+    "maxTurns=0",
+    "historyMode=fixed",
+    "showMeterToModel=no",
+    "outputByte=42",
+    "prices=[1,2]",
+  ]) {
+    await assert.rejects(
+      resolveOptions(["--set", invalid], {}),
+      /setting|value/,
+    );
+  }
+});
+
+test("append-only history, hidden meter, and a bounded turn budget", async () => {
+  let requests = 0;
+  const reports = [];
+  await assert.rejects(
+    session({
+      task: "test",
+      config: {
+        ...defaults,
+        historyMode: "append-only",
+        showMeterToModel: false,
+        maxTurns: 2,
+        maxCommandMs: 5100,
+      },
+      report: (line) => reports.push(JSON.parse(line)),
+      complete: async (messages, tool) => {
+        requests++;
+        assert.equal(
+          tool.function.parameters.properties.timeout_ms.maximum,
+          5100,
+        );
+        assert.doesNotMatch(messages[0].content, /stored in|meter/i);
+        assert.ok(messages.every((m) => m.role !== "developer"));
+        if (requests === 2) assert.equal(messages.at(-1).content, "retained");
+        return reply("printf retained");
+      },
+      execute: async () => "retained",
+    }),
+    /Reached maxTurns \(2\)/,
+  );
+  assert.equal(requests, 2);
+  assert.deepEqual(
+    reports.map((r) => r.turn),
+    [1, 2],
+  );
+});
+
+test(
+  "configured output limit truncates retained command output",
+  { skip: !process.env.CODEX_TEST_BINARY },
+  async () => {
+    const result = JSON.parse(
+      await runBash(process.env.CODEX_TEST_BINARY, "printf abcdef", 5000, 3),
+    );
+    assert.equal(result.output, "abc\n[output truncated at 3 bytes]");
   },
 );
