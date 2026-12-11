@@ -110,6 +110,20 @@ function findCodexExecutable() {
   );
 }
 
+if (process.argv[2] === "freehand") {
+  const { main } = await import("./freehand.js");
+  try {
+    await main(
+      process.argv.slice(3),
+      () => process.env.CODEX_FREEHAND_BINARY || findCodexExecutable(),
+    );
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+  process.exit(process.exitCode ?? 0);
+}
+
 const binaryPath = findCodexExecutable();
 
 function isPnpmOwnedCodexInstall(nodeModulesDir) {

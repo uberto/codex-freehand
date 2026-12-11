@@ -9,6 +9,19 @@ If you want Codex in your code editor (VS Code, Cursor, Windsurf), <a href="http
 
 ---
 
+## Run the FreeHand experiment
+
+This fork adds a one-shot `freehand` command to the Node launcher. The model gets a short runtime description, one Bash tool with a timeout it chooses, and an editable JSON file containing previous commands and their results. Edits affect the next model request. Each command runs under the native Codex workspace sandbox. [FreeHand project](https://microsoft.github.io/FreeHand/)
+
+From a checkout on macOS or Linux, use Node 18+, an existing native Codex installation with `codex sandbox -P :workspace --include-managed-config` support, and an exported `OPENAI_API_KEY`. Run the launcher from the directory you want the model to work in.
+
+```shell
+export CODEX_FREEHAND_BINARY="$(command -v codex)"
+node /path/to/codex-freehand/codex-cli/bin/codex.js freehand --model gpt-5.4 "Find the test command for this project"
+```
+
+The final answer goes to stdout. Stderr and the next model request receive a meter with the previous prompt size, cumulative input, cached and output tokens, and elapsed time. To include an estimated USD cost, set `FREEHAND_USD_PER_MTOK` to your model's uncached input, cached input, and output prices per million tokens, separated by commas. History is temporary for each run. This mode calls the OpenAI Chat Completions API directly and uses API-key billing. Interactive Codex sessions use the upstream harness.
+
 ## Quickstart
 
 ### Installing and running Codex CLI
