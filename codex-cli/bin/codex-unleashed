@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+# Resolve the package even when the command is symlinked into a user's PATH.
+bindir=$(node -p 'require("path").dirname(require("fs").realpathSync(process.argv[1]))' "$0")
+assets="$bindir/../share/unleashed"
+if [ "${1:-}" = freehand ]; then
+    shift
+    export CODEX_FREEHAND_BINARY="$bindir/codex"
+    export PATH="$bindir/../codex-path:$PATH"
+    case "${1:-}" in
+        --help|-h) exec node "$assets/bin/codex.js" freehand "$@" ;;
+    esac
+    exec node "$assets/bin/codex.js" freehand --config "$assets/small-toolset.json" "$@"
+fi
+
+prompt=$(node -p 'JSON.stringify(process.argv[1])' "$assets/native-minimal.md")
+exec "$bindir/codex" -c "model_instructions_file=$prompt" "$@"

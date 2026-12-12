@@ -2,6 +2,7 @@
 
 import argparse
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -179,14 +180,41 @@ def create_parser() -> argparse.ArgumentParser:
             "scripts/codex_package/rg."
         ),
     )
+    parser.add_argument(
+        "--unleashed",
+        action="store_true",
+        help="Include the codex-unleashed launcher and experiment profiles (macOS/Linux).",
+    )
     return parser
 
 
 def main() -> int:
     args = parse_args()
+    if args.unleashed and (
+        args.variant != "codex"
+        or "windows" in (getattr(args, "target", None) or default_target())
+    ):
+        raise SystemExit("--unleashed requires the codex variant for macOS or Linux")
     package_dir = assemble_package(args)
+    if args.unleashed:
+        add_unleashed_launcher(package_dir)
     archive_package(package_dir, args)
     return 0
+
+
+def add_unleashed_launcher(package_dir: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    cli = root / "codex-cli"
+    assets = package_dir / "share/unleashed"
+    (assets / "bin").mkdir(parents=True)
+    shutil.copy2(cli / "bin/codex-unleashed", package_dir / "bin")
+    shutil.copy2(cli / "package.json", assets)
+    for module in ("codex.js", "freehand.js", "freehand-config.js"):
+        shutil.copy2(cli / "bin" / module, assets / "bin")
+    for name in ("native-minimal.md", "small-toolset.json", "baseline.json"):
+        shutil.copy2(root / "experiments/freehand" / name, assets)
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copy2(root / name, package_dir)
 
 
 def assemble_package(args: argparse.Namespace) -> Path:

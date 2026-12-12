@@ -1,6 +1,19 @@
-# Codex CLI with FreeHand experiments
+# Codex Unleashed
 
 This fork adds `codex freehand`, a one-shot coding harness for testing how much control to give a model over its own working context. The model receives the task, a minimal system prompt, and a configurable set of tools. It chooses what to run, how long to wait, and which previous results to keep. The launcher uses the native Codex workspace sandbox for each command and calls OpenAI Chat Completions for each model turn. The design follows Microsoft’s FreeHand approach. [FreeHand project](https://microsoft.github.io/FreeHand/)
+
+## Try `codex-unleashed`
+
+Run the packaged command from the project you want to work on. The default interactive session and `exec` use the native Codex toolset and the two-sentence base prompt. The `freehand` subcommand runs the editable-history experiment with Bash, search, read and patch. It uses `OPENAI_API_KEY` for live runs. The package includes the native runtime and ripgrep and requires Node 18+ on the host.
+
+```sh
+codex-unleashed
+codex-unleashed exec "Find the test command and cite its source."
+codex-unleashed freehand --print-config
+codex-unleashed freehand "Find the test command and cite its source."
+```
+
+**Finding so far.** In a captured first request from native Codex 0.177.0 configured for `gpt-5.5`, the base instruction shrank from 21,299 to 111 characters. Both requests advertised the same seven top-level tools. In the separate FreeHand harness, pruning a command result removed it from the next request while the usage meter kept counting earlier turns. Live task accuracy, total billed tokens, cost and latency still need paired runs. [Measurements, reproduction and build instructions](docs/unleashed-experiments.md)
 
 ## Test the minimal prompt in native Codex
 
