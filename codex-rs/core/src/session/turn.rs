@@ -2245,11 +2245,17 @@ async fn run_sampling_request(
         let modalities = &step_context.settings.model_info.input_modalities;
         let mut ran_pre_compact = false;
         let (projected, has_audio) = loop {
-            let prompt = input
+            let mut prompt = input
                 .history
                 .clone()
                 .for_prompt_annotated(modalities, sess.services.image_store.as_ref())
                 .await;
+            if turn_context.config.features.enabled(Feature::EditableHistory)
+                && !turn_context.root_capabilities_restricted
+                && !crate::guardian::is_basic_session_source(&turn_context.session_source)
+            {
+                crate::tools::handlers::edit_history::project(&mut prompt);
+            }
             if !crate::compact_audio::applies(&turn_context, modalities)
                 || !crate::compact_audio::has_audio(&prompt)
             {

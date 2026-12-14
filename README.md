@@ -17,6 +17,10 @@ codex-unleashed freehand "Find the test command and cite its source."
 
 **Finding so far.** In a captured first request from native Codex 0.177.0 configured for `gpt-5.5`, the base instruction shrank from 21,299 to 111 characters. Both requests advertised the same seven top-level tools. In the separate FreeHand harness, pruning a command result removed it from the next request while the usage meter kept counting earlier turns. Live task accuracy, total billed tokens, cost and latency still need paired runs. [Measurements, reproduction and build instructions](docs/unleashed-experiments.md)
 
+## Edit earlier tool results in native Codex
+
+With a native binary built from this revision, run `codex-unleashed --enable editable_history` for interactive use or `codex-unleashed exec --enable editable_history "your task"`. This option adds `edit_history` to the model’s tools. Its description explains when a long result is worth shortening, how to list result IDs, and how to retain a finding or discard stale output. The model chooses the timing. [Design and FreeHand sources](docs/unleashed-experiments.md#how-freehand-teaches-history-editing)
+
 ## Test the minimal prompt in native Codex
 
 To measure how much guidance the model needs, change just the native base instructions. This experiment runs the installed Codex CLI with its usual tools, authentication, sandbox and context management. Codex already supports replacing its model-specific instructions through `model_instructions_file`. The checked-in replacement reads:

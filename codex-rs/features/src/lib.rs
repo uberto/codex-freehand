@@ -540,6 +540,8 @@ pub enum Feature {
     Goals,
     /// Load native goal tool definitions on demand when tool search is available.
     DeferGoalTools,
+    /// Let the model shorten completed tool results in its active input.
+    EditableHistory,
     /// Add current context-window metadata to model-visible context.
     TokenBudget,
     /// Enables experimental context management.
@@ -2573,6 +2575,12 @@ pub const FEATURES: &[FeatureSpec] = &[
         key: "defer_goal_tools",
         stage: Stage::Stable,
         default_enabled: true,
+    },
+    FeatureSpec {
+        id: Feature::EditableHistory,
+        key: "editable_history",
+        stage: Stage::UnderDevelopment,
+        default_enabled: false,
     },
     FeatureSpec {
         id: Feature::TokenBudget,

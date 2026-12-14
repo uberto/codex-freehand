@@ -42,7 +42,7 @@ class ResponsesHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def capture(server, binary, home, model, overrides):
+def capture(server, binary, home, model, overrides, *, ephemeral=True):
     home.mkdir()
     env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG") if k in os.environ}
     env.update(HOME=str(home), CODEX_HOME=str(home), MOCK_TEST_KEY="dummy")
@@ -56,7 +56,7 @@ def capture(server, binary, home, model, overrides):
         [
             binary,
             "exec",
-            "--ephemeral",
+            *(["--ephemeral"] if ephemeral else []),
             "--skip-git-repo-check",
             "--model",
             model,

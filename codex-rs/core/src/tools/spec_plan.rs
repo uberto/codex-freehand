@@ -1641,6 +1641,10 @@ fn add_core_utility_tools(
         }
     }
 
+    if features.enabled(Feature::EditableHistory) && !turn_context.root_capabilities_restricted {
+        registry.add_with_exposure(crate::tools::handlers::edit_history::EditHistoryHandler, ToolExposure::DirectModelOnly);
+    }
+
     if features.enabled(Feature::TokenBudget) {
         let messages = model_messages.context_management();
         registry.add_with_exposure(

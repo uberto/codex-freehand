@@ -297,7 +297,7 @@ export async function session({
   const runtime = [
     `Tools run in the workspace sandbox. Output limit: ${outputBytes} bytes per call.`,
     editable &&
-      `Edit prior calls in ${JSON.stringify(file)} (JSON array). Edits apply after each call.`,
+      `Edit prior calls in ${JSON.stringify(file)} (JSON array). Edits apply after each call. Once you have extracted a finding from a long result, you can replace it with the facts and unresolved questions you still need.`,
   ]
     .filter(Boolean)
     .join(" ");
