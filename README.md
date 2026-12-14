@@ -4,7 +4,7 @@ Codex Unleashed is a fork of OpenAI’s Codex CLI for testing two ideas from Mic
 
 ## Try it on an Apple Silicon Mac
 
-Download the macOS arm64 archive and its SHA-256 file from the prerelease into the same directory. The package includes the native CLI, its helpers, and ripgrep. The launcher requires Node 18 or later. [GitHub releases](https://github.com/uberto/codex-freehand/releases)
+Download the macOS arm64 archive and its SHA-256 file from the prerelease into the same directory. The package includes the native CLI, its helpers, and ripgrep. The launcher requires Node 18 or later. [Download the macOS prerelease](https://github.com/uberto/codex-freehand/releases/tag/unleashed-2346e9c)
 
 ```sh
 shasum -a 256 -c codex-unleashed-macos-arm64.sha256

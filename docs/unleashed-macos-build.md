@@ -1,5 +1,21 @@
 # macOS arm64 build verification
 
+## Native editable-history prerelease
+
+The macOS arm64 archive contains native code from `2346e9c` and the four-tool JavaScript harness. The full locked Rust workspace built with Rust 1.99.1 and the `dev-small` profile, including the optional voice host. The standalone archive includes native Codex, its exec server and code-mode host, ripgrep, both experiment profiles, and the named launcher. The native binary reports the workspace version `0.0.0`. [Download the archive and checksum](https://github.com/uberto/codex-freehand/releases/tag/unleashed-2346e9c)
+
+| Check against the packaged build | Result                                                                                                                                                                     |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native history editing           | The five-request regression passed. Listing, invalid-ID handling, replacement, clearing and retention of the original on disk were verified.                               |
+| Native base prompt               | The first request shrank from 21,299 to 111 base-instruction characters. With editing disabled, the seven top-level schemas matched.                                       |
+| Launcher integration             | All nine applicable tests passed. The Windows-only test was skipped on macOS.                                                                                              |
+| Packaging                        | All 27 package-builder tests passed. The macOS archive passed SHA-256 verification.                                                                                        |
+| SDK distributions                | Built the npm launcher and TypeScript SDK, passed type checking and all 50 TypeScript SDK tests, and built and integrity-checked the Python SDK and native runtime wheels. |
+
+Archive SHA-256: `7d864dca52538eaf1cd63aa12e01b96618db03f60d96c0e584bb69d74265baff`. The test runs used a local scripted provider. [Reproduce the checks](unleashed-experiments.md) · [Run the planned live comparisons](unleashed-guide.md#experiment-plan)
+
+## Earlier prompt-only build
+
 The experimental standalone package was assembled from fork revision `8fc7866`. Its native executables were compiled with the pinned Rust 1.99.1 toolchain using the development profile. The native CLI reports the workspace version `0.0.0`. Node 24.22.1 was used to test the launcher.
 
 | Component          | Verification                                                                                                                                                                                                                                |
