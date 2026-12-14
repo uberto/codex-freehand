@@ -55,7 +55,7 @@ The macOS tests and scripted turns exercised the following behaviors:
 | Limit runtime or output                    | Bash terminated at its selected timeout. Oversized combined command output was truncated at the configured byte limit.                                                         |
 | Reach the turn cap                         | The harness exited with an error after the allowed number of requests.                                                                                                         |
 
-These checks used scripted model replies. They establish that the controls affect the next request as intended. The open question is whether a live model uses them effectively. A shorter prompt could be offset by extra turns, and a useful history edit could save enough future input to justify the editing call. Run identical tasks in fresh checkouts, score them independently, and compare correctness, total tokens, elapsed time and cost per successful task. [Paired evaluation plan](../README.md#experiment-plan)
+These checks used scripted model replies. They establish that the controls affect the next request as intended. The open question is whether a live model uses them effectively. A shorter prompt could be offset by extra turns, and a useful history edit could save enough future input to justify the editing call. Run identical tasks in fresh checkouts, score them independently, and compare correctness, total tokens, elapsed time and cost per successful task. [Paired evaluation plan](unleashed-guide.md#experiment-plan)
 
 ## Build and try the named command
 
