@@ -4,6 +4,8 @@ This fork adds `codex freehand`, a one-shot coding harness for testing how much 
 
 ## Try `codex-unleashed`
 
+The macOS arm64 development build and SDK test results are recorded in the [build verification report](docs/unleashed-macos-build.md).
+
 Run the packaged command from the project you want to work on. The default interactive session and `exec` use the native Codex toolset and the two-sentence base prompt. The `freehand` subcommand runs the editable-history experiment with Bash, search, read and patch. It uses `OPENAI_API_KEY` for live runs. The package includes the native runtime and ripgrep and requires Node 18+ on the host.
 
 ```sh
